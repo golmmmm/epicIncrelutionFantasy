@@ -1,0 +1,116 @@
+/* ============================================================
+ * ui/core.js — 界面共享状态、设置存储与缩放坐标
+ *
+ * G.UI 命名空间、共用 DOM 缓存、设置对象读写、界面缩放与视口坐标（viewportRect/viewportSize）。
+ * ============================================================ */
+(function (G) {
+  'use strict';
+
+  var U = G.UI = G.UI || {};
+
+  // 行动 id → 行动（界面按 id 直接取用的行动，如教程高亮）。
+  U.ACT_BY_ID = {};
+  G.ACTIONS.forEach(function (act) { U.ACT_BY_ID[act.id] = act; });
+
+  // 顶部状态条的高频元素缓存。
+  U.$stats = {
+    time: $('stat-time'),
+    health: $('stat-health'),
+    loss: $('stat-loss'),
+    healthBar: $('top-health-bar'),
+    pauseBtn: $('pause-button'),
+    pauseText: $('pause-button-text')
+  };
+
+  // 设置对象（偏好，存 localStorage，不进游戏存档）。
+  U.settings = {};
+
+  // 跨模块共享的界面状态（各模块通过 U.xxx 读写）。
+  U.deathShown = false;
+  U.lastSig = '';
+  U.lastQueueSig = '';
+  U.lastInvSig = '';
+  U.lastStorySig = '';
+  U.lastAutoPaneSig = null;
+  U.currentTab = 'general';
+  U.menuPaused = false;
+  U.activeSlot = 0;
+  U.tipRow = null;
+  U.combatPopKey = null;
+  U.pickerKey = null;
+
+  function $(id) { return document.getElementById(id); }
+
+  /* ================= 设置状态 ================= */
+
+  var SETTINGS_KEY = 'nolegs-demo-settings-v1';
+  var SETTINGS_DEFAULTS = {
+    theme: '', zoom: 100, anim: true, tooltip: true,
+    time: 'clock', number: 'standard', pauseKey: 'space',
+    confirmAbort: false, splitLife: false, autosave: true, pauseOnMenu: false,
+    collectStrategy: 'queue', deathProtection: true, autoOfflineAfterFastForward: true,
+    volume: 60, muted: false
+  };
+
+  Object.keys(SETTINGS_DEFAULTS).forEach(function (k) {
+    U.settings[k] = SETTINGS_DEFAULTS[k];
+  });
+  try {
+    var rawSettings = localStorage.getItem(SETTINGS_KEY);
+    if (rawSettings) {
+      var parsedSettings = JSON.parse(rawSettings);
+      Object.keys(SETTINGS_DEFAULTS).forEach(function (k) {
+        if (parsedSettings[k] !== undefined) U.settings[k] = parsedSettings[k];
+      });
+    }
+  } catch (e) { /* ignore */ }
+
+  function saveSettings() {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(U.settings)); } catch (e) { /* ignore */ }
+  }
+
+  /* ================= 界面缩放坐标 ================= */
+  // body 上的 CSS zoom 会同时放大 getBoundingClientRect 的返回值，
+  // 但固定定位元素的 left/top、offsetWidth 仍是缩放前的 CSS 像素；
+  // 所以计算弹出层位置前先除回去，避免缩放后悬浮窗错位。
+  function zoomFactor() {
+    var z = Number(U.settings.zoom);
+    if (!isFinite(z) || z <= 0) z = 100;
+    return z / 100;
+  }
+
+  // 界面缩放只作用于游戏界面；设置窗口用反比 zoom 抵消，始终按 100% 显示。
+  function applyUiZoom() {
+    var z = U.zoomFactor();
+    document.body.style.zoom = z + '';
+    ['#settings-screen .settings-box', '.ending-box', '.backup-box'].forEach(function (sel) {
+      var box = document.querySelector(sel);
+      if (box) box.style.zoom = (1 / z) + '';
+    });
+  }
+
+  function viewportRect(el) {
+    var r = el.getBoundingClientRect();
+    var z = U.zoomFactor();
+    return {
+      left: r.left / z,
+      right: r.right / z,
+      top: r.top / z,
+      bottom: r.bottom / z,
+      width: r.width / z,
+      height: r.height / z
+    };
+  }
+
+  function viewportSize() {
+    var z = U.zoomFactor();
+    return { width: window.innerWidth / z, height: window.innerHeight / z };
+  }
+
+  U.$ = $;
+  U.saveSettings = saveSettings;
+  U.zoomFactor = zoomFactor;
+  U.applyUiZoom = applyUiZoom;
+  U.viewportRect = viewportRect;
+  U.viewportSize = viewportSize;
+})(typeof window !== 'undefined' ? window : globalThis);

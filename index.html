@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>循环幻想</title>
+<style>
+  /* 首屏加载层：写在所有外链/脚本之前，先于游戏界面绘制。 */
+  #loading-screen {
+    position: fixed; inset: 0; z-index: 10000;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 42%, #253330 0, #161c1d 46%, #101415 100%);
+    color: #e8e5da;
+    font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    opacity: 1; transition: opacity .28s ease;
+  }
+  #loading-screen.done { opacity: 0; pointer-events: none; }
+  #loading-screen .loading-card { text-align: center; padding: 1rem 1.5rem; }
+  #loading-screen .loading-kicker {
+    font-size: .68rem; letter-spacing: .36em; color: #88a49a; margin-bottom: .85rem;
+  }
+  #loading-screen .loading-mark {
+    width: 3.1rem; height: 3.1rem; margin: 0 auto .9rem;
+    border: 2px solid rgba(160, 211, 186, .24); border-top-color: #9be0bb;
+    border-radius: 50%; box-shadow: 0 0 1.1rem rgba(155, 224, 187, .18);
+    animation: nolegs-loading-spin 1.05s linear infinite;
+  }
+  #loading-screen .loading-title { font-size: 1.45rem; font-weight: 600; letter-spacing: .18em; }
+  #loading-screen #loading-status {
+    margin-top: .45rem; font-size: .82rem; color: #9fcbb5; letter-spacing: .08em;
+  }
+  #loading-screen #loading-status.error {
+    max-width: 30rem; color: #ffc2b8; line-height: 1.7; letter-spacing: .02em;
+  }
+  #loading-screen.failed .loading-mark { animation: none; border-color: #a56a66; border-top-color: #ffc2b8; }
+  @keyframes nolegs-loading-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    #loading-screen .loading-mark { animation-duration: 2.4s; }
+  }
+</style>
+<link rel="stylesheet" href="img/icon/fontawesome/css/all.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="loading-screen" role="status" aria-live="assertive">
+  <div class="loading-card">
+    <div class="loading-kicker">循环幻想</div>
+    <div class="loading-mark" aria-hidden="true"></div>
+    <div class="loading-title">加载中</div>
+    <div id="loading-status">一切正常</div>
+  </div>
+</div>
+<script>
+  (function () {
+    var screen = document.getElementById('loading-screen');
+    var status = document.getElementById('loading-status');
+    var failed = false;
+    var ready = false;
+    var timer = 0;
+    function fail(message) {
+      if (ready) return;
+      failed = true;
+      if (timer) { clearTimeout(timer); timer = 0; }
+      if (screen) screen.classList.add('failed');
+      if (status) {
+        status.classList.add('error');
+        status.textContent = message || '出错了！打开开发者工具查看错误原因';
+      }
+    }
+    window.addEventListener('error', function (e) {
+      if (e && e.target && e.target !== window && e.target.tagName !== 'SCRIPT') return;
+      fail();
+    }, true);
+    window.addEventListener('unhandledrejection', function () { fail(); });
+    timer = setTimeout(function () { fail(); }, 15000);
+    window.__nolegsLoad = {
+      fail: fail,
+      ready: function () {
+        if (failed || ready) return;
+        ready = true;
+        if (timer) { clearTimeout(timer); timer = 0; }
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            if (!screen) return;
+            screen.classList.add('done');
+            setTimeout(function () {
+              if (screen && screen.parentNode) screen.parentNode.removeChild(screen);
+            }, 340);
+          });
+        });
+      }
+    };
+  })();
+</script>
+
+<div id="game-screen">
+
+  <!-- 顶部：时间 / 生命 / 流失 -->
+  <div class="progress top">
+    <div id="top-health-bar" class="progress-bar health" style="width:100%;"></div>
+    <div id="top-gold" class="top-gold" title="金币余额 · 本轮回总增减">
+      <i class="fas fa-coins"></i>
+      <span class="gold-label">金币</span>
+      <b id="gold-total">0</b>
+      <span id="gold-delta" class="gold-delta">本轮回 +0</span>
+    </div>
+    <p>
+      <span id="stat-time"><i class="far fa-clock"></i> 00:00:00</span>
+      <span id="stat-health"><i class="far fa-heart"></i> 100 / 100</span>
+      <span id="stat-loss"><i class="fas fa-heart-broken"></i> -0.50/s</span>
+    </p>
+    <div class="top-status">
+      <div id="ff-box" class="ff-box" title="重开快进：每秒消耗 29 秒记录时间，游戏 30 倍速">
+        <i class="fas fa-forward"></i>
+        <span id="ff-time">0:00:00</span>
+        <button id="ff-toggle" type="button" title="暂停 / 继续重开快进"><i class="fas fa-pause"></i></button>
+      </div>
+      <div id="offline-box" class="offline-box" title="离线时间：关闭页面后按真实时间累计（最多 8 小时）">
+        <i class="far fa-moon"></i>
+        <span id="offline-time">00:00:00</span>
+        <button id="offline-toggle" type="button" title="开启后每秒消耗 2 秒离线时间，游戏三倍速">
+          <i class="fas fa-play"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 元素效率条（只显示已发现元素） -->
+  <div id="top-skills-row"></div>
+
+  <div class="container">
+    <div class="board">
+
+      <!-- 左：元素窗 -->
+      <aside class="el-panel game-block">
+        <p class="game-block-title"><i class="fas fa-layer-group"></i> 元素</p>
+        <div class="el-list" id="el-list"></div>
+      </aside>
+
+      <!-- 中：行动 -->
+      <div class="mid-col">
+        <div class="game-block blk-3">
+          <p class="game-block-title"><i class="fas fa-redo-alt"></i> 重复行动</p>
+          <div class="block-scroll"><table class="game-block-table"><tbody id="act-repeat"></tbody></table></div>
+        </div>
+
+        <div class="game-block blk-4">
+          <p class="game-block-title"><i class="fas fa-hammer"></i> 建造</p>
+          <div class="block-scroll"><table class="game-block-table"><tbody id="act-build"></tbody></table></div>
+        </div>
+
+        <div class="game-block blk-4">
+          <p class="game-block-title"><i class="fas fa-map-marked-alt"></i> 当前区域</p>
+          <div class="block-scroll"><table class="game-block-table"><tbody id="act-area"></tbody></table></div>
+          <div id="demo-hint" class="demo-hint"></div>
+
+        </div>
+      </div>
+
+      <!-- 右：背包 / 队列 / 剧情 -->
+      <div class="right-col">
+        <div class="right-top">
+          <div class="game-block inv-block">
+            <p class="game-block-title"><i class="fas fa-trailer"></i> 背包</p>
+            <div class="inv-list" id="inv-list"><span class="empty-line">暂无物品</span></div>
+          </div>
+
+          <div class="game-block queue-block">
+            <p class="game-block-title"><i class="fas fa-business-time"></i> 行动队列</p>
+            <div id="queue-list"></div>
+            <button id="pause-button" type="button"><i class="fas fa-pause"></i> <span id="pause-button-text">已暂停（队列为空）</span></button>
+          </div>
+        </div>
+
+        <div class="game-block story-block">
+          <p class="game-block-title"><i class="fas fa-scroll"></i> 剧情记录</p>
+          <div id="performance-log">
+            <div id="performance-table-header">
+              <div class="row">
+                <div class="col-2">时间</div>
+                <div class="col-2">对比上局</div>
+                <div class="col-3">目标</div>
+                <div class="col-5">剧情</div>
+              </div>
+            </div>
+            <div id="performance-table"></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 右下角：没腿的元素抗性与表情头像 -->
+  <div id="actor-hud" class="actor-hud">
+    <div class="actor-res">
+      <div class="actor-res-title">元素抗性</div>
+      <div class="actor-res-grid" id="actor-res-grid"></div>
+    </div>
+    <div class="actor-portrait">
+      <img id="actor-avatar" src="img/actor/normal.png" alt="没腿" title="没腿">
+      <span class="actor-name">没腿</span>
+    </div>
+  </div>
+
+</div>
+
+<!-- 解锁提示放在游戏屏外：死亡 / 菜单界面也可见 -->
+<div id="auto-unlock-notices" class="auto-unlock-notices" role="status" aria-live="polite"></div>
+
+<!-- 战斗预设弹层：放在游戏屏外，设置（自动化 / 死亡界面）里也能显示 -->
+<div class="combat-pop" id="combat-pop">
+  <div class="cp-title"><i class="fas fa-sword"></i> 战斗预设</div>
+  <div class="cp-slots">
+    <div class="cp-slot">
+      <div class="cp-label">技能栏</div>
+      <div class="cp-box" data-pick="skill"><i class="fas fa-plus"></i><span>空</span></div>
+    </div>
+    <div class="cp-slot">
+      <div class="cp-label">武器栏</div>
+      <div class="cp-box" data-pick="weapon"><i class="fas fa-plus"></i><span>空</span></div>
+    </div>
+  </div>
+  <div class="cp-hint">点击栏位选择 · 没装战斗技能就不会推进</div>
+</div>
+<div id="menu-button" title="游戏菜单"><i class="fas fa-cog"></i></div>
+
+<!-- ============ 结局窗口（行动完成获得 death） ============ -->
+<div id="ending-screen" class="ending-layer" role="dialog" aria-labelledby="ending-title">
+  <div class="ending-box">
+    <h2 id="ending-title">感谢游玩！</h2>
+    <p>后续内容仍在开发，你可以选择再次踏入轮回，也可以选择多周目（暂未开发）重来游戏。不建议额外循环过多次，这样会影响更新后的体验。</p>
+    <p>存档已备份，建议导出保存在安全的地方。</p>
+    <div class="ending-links">
+      <span>作者的b站主页：</span>
+      <button type="button" class="styled link-btn" data-open-url="https://space.bilibili.com/39177207?spm_id_from=333.1007.0.0">b站主页</button>
+      <span class="ending-qq">QQ群号：854029548</span>
+    </div>
+    <div class="ending-actions">
+      <button type="button" class="styled ending-btn" id="ending-die-btn">自刎归天</button>
+      <span class="ending-newgame-wrap">
+        <button type="button" class="styled ending-btn" id="ending-newgame-btn" aria-disabled="true">新周目+</button>
+        <span class="ending-newgame-tip" role="tooltip">暂未开发</span>
+      </span>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 死亡界面 ============ -->
+<div id="reincarnation-screen">
+  <div id="hide-reincarnation-button" title="查看本局界面（含结局剧情）"><i class="fas fa-eye"></i></div>
+  <div class="inner">
+    <p id="death-message">你在存活 <span class="val" id="death-lifetime-value">00:00:00</span> 后死亡</p>
+
+    <div class="death-rewards" id="death-rewards"></div>
+    <p id="death-note" class="death-note"></p>
+
+    <div class="reincarnation-block" id="death-gains"></div>
+
+    <div class="reincarnation-block">
+      <p class="block-title"><i class="fas fa-cloud"></i> 云存档变化</p>
+      <div class="cloud-list" id="death-cloud"></div>
+    </div>
+
+    <div class="death-actions">
+      <span id="skill-star-note" class="skill-star-note" style="display:none">有可升级的重点技能</span>
+      <button id="skill-adjust-btn" type="button"><i class="fas fa-gem"></i> 技能调整</button>
+      <button id="reincarnate-button" type="button"><i class="fas fa-sun"></i> 进入下一档</button>
+    </div>
+  </div>
+</div>
+<button id="back-to-death" type="button"><i class="fas fa-chevron-left"></i> 返回死亡界面</button>
+
+<!-- ============ 技能调整 ============ -->
+<div id="skill-screen">
+  <div class="sk-inner">
+    <div class="sk-head">
+      <h1>技能调整</h1>
+      <div class="sk-ap">
+        <span>可用 AP</span><b id="sk-ap">0</b>
+        <span class="sub">已投入 <i id="sk-spent">0</i></span>
+      </div>
+    </div>
+    <p class="sk-note">投入的 AP 不可撤回；按钮显示升到下一级所需 AP，鼠标悬停可看威力与里程碑。</p>
+
+    <div class="sk-cols">
+      <div class="sk-col">
+        <div class="sk-col-hd"><i class="fas fa-sword"></i> 可战斗技能</div>
+        <div class="sk-col-list" id="sk-list-combat"></div>
+      </div>
+      <div class="sk-col">
+        <div class="sk-col-hd"><i class="fas fa-leaf"></i> 不可战斗技能</div>
+        <div class="sk-col-list" id="sk-list-noncombat"></div>
+      </div>
+    </div>
+
+    <div class="sk-foot">
+      <button id="sk-back" type="button">返回死亡界面</button>
+      <button id="sk-next" type="button"><i class="fas fa-sun"></i> 进入下一档</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 菜单 · 四个 tab ============ -->
+<div id="settings-screen">
+  <div class="settings-box">
+    <div class="settings-hd">
+      <span><i class="fas fa-cog"></i>　游戏菜单</span>
+      <div class="hd-right">
+        <span class="help-wrap" id="auto-help"><i class="fas fa-question-circle"></i>
+          <div class="help-pop">
+            <h4>自动化说明</h4>
+            <div class="help-scale"><span>档位</span><b class="z">0</b><b>1</b><b>2</b><b>3</b><b>4</b><b>5</b><b class="top">6</b><span>　0 关 · 1–2 低 · 3 常规 · 4–5 高 · 6 最佳</span></div>
+            <ul>
+              <li>队列空时，自动化会把档位最高的行动插入队列；同档按行动类别 3（建造）→ 2 / 6（重复，含重复战斗）→ 1（凝聚）→ 4 / 5（当前区域，视为同一类），同类再按行动 id 从小到大。</li>
+              <li>1、2、6 类行动（凝聚 / 重复 / 重复战斗）档位 1 = 仅按需收集：不会主动开始，只会在其他行动缺其产出材料时自动插入。</li>
+              <li>档位 0 = 完全关闭：自动化不会用它产出材料；需要该材料的其他行动会被直接跳过，依赖链上的行动同样跳过。</li>
+              <li>队首行动缺材料时，会在它前面插入产出该材料的行动（产出行动的自动化需已解锁并开启，档位 &gt; 0）；收集次数 = min{行动剩余次数, 仓库空位, 材料缺口}。</li>
+              <li>设置 → 常规的「收集素材的策略」同时管自动插入的收集行动和手动重复行动：默认只有队列中确有行动需要该产出时，才在凑够队列所需之和后停止；队列没有使用该素材或选「填满储存空间」时，手动左键收到仓库上限。Shift+左键开始 / 入队只完成一次（两种策略都一样）。</li>
+              <li>可重复行动会按收集策略自己循环，不需要排多次；右键仍是带提前截止的单次项。</li>
+              <li>自动化解锁：该行动完成过，且该行动元素的云存档等级达到要求；不定元素的战斗改为要求本轮回已获得预设装备。</li>
+              <li>每轮回次数用完后，该行动会从界面消失，自动化也不会再选它。</li>
+              <li>0 = 关闭；左键 +1（6→0），右键 −1（0→6）。</li>
+            </ul>
+          </div>
+        </span>
+        <i class="fas fa-times x" id="settings-close"></i>
+      </div>
+    </div>
+    <div class="settings-tabs">
+      <span data-tab="general" class="on">常规</span>
+      <span data-tab="visual">视觉和音效</span>
+      <span data-tab="auto">自动化</span>
+      <span data-tab="data">数据</span>
+      <span data-tab="stats">统计</span>
+      <span data-tab="chapters">章节记录</span>
+      <span data-tab="about">关于</span>
+      <span data-tab="help" class="help-tab">帮助</span>
+    </div>
+    <div class="settings-body">
+      <div class="pane on" data-pane="general">
+        <div class="set-row">
+          <span class="lb">重启这一轮回<em>回到本轮回开始时的状态，回滚这个轮回获得的云经验 / AP / 技能 / 武器等永久资源。</em></span>
+          <button class="styled" id="restart-run-btn" type="button">重开</button>
+        </div>
+        <div class="set-row">
+          <span class="lb">语言<em>界面与文案的语言</em></span>
+          <select class="styled" id="opt-language"><option>简体中文</option></select>
+        </div>
+        <div class="set-row">
+          <span class="lb">数字格式<em>经验、时间等数值的显示方式</em></span>
+          <select class="styled" id="opt-number">
+            <option value="standard">标准（1234.5）</option>
+            <option value="scientific">科学计数（1.23e3）</option>
+            <option value="engineering">工程计数</option>
+          </select>
+        </div>
+        <div class="set-row">
+          <span class="lb">时间格式<em>存活时间与行动进度的显示方式</em></span>
+          <select class="styled" id="opt-time">
+            <option value="clock">00:12:34</option>
+            <option value="pretty">12 分 34 秒</option>
+          </select>
+        </div>
+        <div class="set-row">
+          <span class="lb">暂停快捷键</span>
+          <select class="styled" id="opt-pausekey">
+            <option value="space">空格</option>
+            <option value="p">P</option>
+            <option value="esc">Esc</option>
+          </select>
+        </div>
+        <div class="set-row">
+          <span class="lb">悬浮说明<em>鼠标停在元素、行动上时显示详细数据</em></span>
+          <span class="chk on" id="opt-tooltip"></span>
+        </div>
+        <div class="set-row">
+          <span class="lb">分开生命恢复和生命流逝的显示<em>顶部血条分别显示流失与回血，而不是只显示净值</em></span>
+          <span class="chk" id="opt-splitlife"></span>
+        </div>
+        <div class="set-row">
+          <span class="lb">中止行动前确认<em>切换进行中的行动时弹窗确认</em></span>
+          <span class="chk" id="opt-confirm"></span>
+        </div>
+        <div class="set-row">
+          <span class="lb">死亡保护<em>行动有敌人且其攻击为正时，生命不足以撑过下一秒的净流逝（已计算回血）就强制停止该行动；按住 Shift 左键或右键开始 / 入队可临时绕过</em></span>
+          <span class="chk on" id="opt-death-protect"></span>
+        </div>
+        <div class="set-row">
+          <span class="lb">打开设置时游戏暂停<em>打开菜单时暂停进行中的行动，关闭菜单后继续</em></span>
+          <span class="chk" id="opt-pausemenu"></span>
+        </div>
+        <div class="set-row">
+          <span class="lb">快进结束时自动开启离线加速<em>重启这一轮回的快进时间自然耗尽，或死亡时仍未用完；下一轮回还有离线时间储备时，自动开启离线时间加速</em></span>
+          <span class="chk on" id="opt-auto-offline-ff"></span>
+        </div>
+        <div class="set-row">
+          <span class="lb">收集素材的策略<em>自动收集或手动开始可重复行动时，每次完成后按此决定是否继续：默认在队列确有需求时收够所需之和，无需求时手动左键收满；选「填满储存空间」则收满。Shift+左键只完成一次</em></span>
+          <select class="styled" id="opt-collect">
+            <option value="queue">收集到队列所需之和时停止</option>
+            <option value="fill">填满储存空间</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="pane" data-pane="visual">
+        <div class="sec-hd">显示</div>
+        <div class="set-row" style="align-items:flex-start">
+          <span class="lb">界面风格<em>主面板、顶部条、死亡页、技能页与菜单共用同一套配色（最底层背景不变）</em></span>
+          <div class="theme-swatches">
+            <div class="sw sw-default on" data-theme=""><b>默认</b><span>深灰底 / 浅灰字</span></div>
+            <div class="sw sw-blue" data-theme="theme-blue"><b>蓝底白字</b><span>白字 + 灰字</span></div>
+            <div class="sw sw-brown" data-theme="theme-brown"><b>棕底白字</b><span>白字 + 灰字</span></div>
+            <div class="sw sw-black" data-theme="theme-black"><b>黑底白字</b><span>白字 + 红字</span></div>
+          </div>
+        </div>
+        <div class="set-row">
+          <span class="lb">界面缩放</span>
+          <span class="range"><input type="range" min="80" max="150" value="100" id="opt-zoom"><i id="zoom-value">100%</i></span>
+        </div>
+        <div class="set-row">
+          <span class="lb">窗口动效<em>弹层淡入与缩放</em></span>
+          <span class="chk on" id="opt-anim"></span>
+        </div>
+        <div class="sec-hd" style="margin-top:.8rem">音效</div>
+        <div class="set-row">
+          <span class="lb">主音量<em>背景音乐音量</em></span>
+          <span class="range"><input type="range" min="0" max="100" value="60" id="opt-volume"><i id="volume-value">60%</i></span>
+        </div>
+        <div class="set-row">
+          <span class="lb">静音<em>静音时背景音乐无声</em></span>
+          <span class="chk" id="opt-mute"></span>
+        </div>
+      </div>
+
+      <div class="pane" data-pane="auto">
+        <div id="auto-settings"></div>
+      </div>
+
+      <div class="pane" data-pane="data">
+        <div class="sec-hd">本地存档栏位 · 4 槽</div>
+        <div id="slot-list" class="slot-list"></div>
+        <div class="set-row" style="margin-top:.7rem">
+          <span class="lb">自动存档<em>每 10 秒把永久进度与本局状态写进浏览器</em></span>
+          <span class="chk on" id="opt-autosave"></span>
+        </div>
+        <div class="set-row">
+          <span class="lb">备份管理<em>自动保存最新 5 份备份，可删除、导出或读取到当前存档位</em></span>
+          <button class="styled" id="data-backup-manage" type="button">备份管理</button>
+        </div>
+        <div class="set-row">
+          <span class="lb">当前栏位存档文本<em>可复制文本或导出为 txt 文件备份；粘贴文本或导入 txt 文件会覆盖当前栏位的进度，高版本存档禁止导入</em></span>
+          <span class="acts"><b id="data-export" title="复制当前栏位存档文本">复制</b><b id="data-export-file" title="导出当前栏位为 txt 存档文件">导出文件</b><b id="data-import" title="粘贴存档文本并覆盖当前栏位">导入</b><b id="data-import-file" title="导入 txt 存档文件并覆盖当前栏位">导入文件</b></span>
+        </div>
+        <input type="file" id="data-import-file-input" accept=".txt,text/plain" style="display:none">
+        <div class="set-row">
+          <span class="lb">上次保存</span>
+          <span class="menu-note" id="data-saved-at">尚未保存</span>
+        </div>
+        <div class="set-row">
+          <span class="lb danger">清空当前存档<em>删除云经验、生命上限、AP、自动化设置与战斗搭配，不影响其他栏位，不可撤销</em></span>
+          <button class="styled danger" id="data-clear" type="button">清空</button>
+        </div>
+      </div>
+
+      <div class="pane" data-pane="stats">
+        <div id="stats-pane"></div>
+      </div>
+
+      <div class="pane" data-pane="chapters">
+        <div id="chapter-records"></div>
+      </div>
+
+      <div class="pane" data-pane="about">
+        <div class="about-pane">
+          <h3>循环幻想</h3>
+          <p>本游戏是《史诗幻想》系列（Epic Battle Fantasy）的同人作品，非官方、非商业。</p>
+          <p>感谢原作《史诗幻想 / Epic Battle Fantasy》与《Increlution》带来的灵感与基础。</p>
+          <p>作者：golmmmm</p>
+          <div class="about-contact">
+            <span>交流方式：</span>
+            <button type="button" class="styled link-btn" data-open-url="https://space.bilibili.com/39177207?spm_id_from=333.1007.0.0">b站主页</button>
+            <span>QQ群号：854029548</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pane" data-pane="help">
+        <div class="help-layout">
+          <div class="help-nav" id="help-nav" role="tablist" aria-label="帮助页面"></div>
+          <div class="help-content" id="help-content"></div>
+        </div>
+      </div>
+    </div>
+    <div class="settings-foot" id="settings-foot">循环幻想 v1.0.2</div>
+  </div>
+</div>
+
+<!-- ============ 备份管理 ============ -->
+<div id="backup-screen" class="backup-layer" role="dialog" aria-modal="true" aria-labelledby="backup-title">
+  <div class="backup-box">
+    <div class="settings-hd">
+      <span id="backup-title"><i class="fas fa-archive"></i>　备份管理</span>
+      <i class="fas fa-times x" id="backup-close"></i>
+    </div>
+    <div class="settings-body backup-body">
+      <p class="backup-note">保存最新的 5 份备份，超出后自动删除最早的一份。读取会覆盖当前存档位，并先备份当前进度。</p>
+      <div id="backup-list" class="backup-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 重启这一轮回：确认窗 ============ -->
+<div id="restart-confirm" class="confirm-layer">
+  <div class="confirm-box">
+    <div class="confirm-hd"><i class="fas fa-rotate-left"></i>　重启这一轮回</div>
+    <div class="confirm-body">
+      <p>会回到本轮回开始时的状态：回滚这个轮回获得的云经验、AP、技能、武器、金币等永久资源；本局进度、背包、队列和生命也回到开局。</p>
+      <p class="warn">不是删除存档，设置和这个轮回之前的永久进度不会动。</p>
+      <p>重开前这一轮回的用时 <b id="restart-elapsed">00:00:00</b> 会被记录，之后可以用 30 倍速快进回到遗憾点。</p>
+    </div>
+    <div class="confirm-foot">
+      <button type="button" id="restart-cancel">取消</button>
+      <button type="button" class="primary" id="restart-confirm-btn"><i class="fas fa-rotate-left"></i> 确认重开</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 新游戏 / 新手教程 ============ -->
+<div id="tutorial-start" class="tutorial-start" role="dialog" aria-modal="true" aria-labelledby="tutorial-start-title">
+  <div class="tutorial-card tutorial-start-card">
+    <h2 id="tutorial-start-title">新游戏</h2>
+    <p>首次游玩，是否需要初步指引？</p>
+    <div class="tutorial-actions">
+      <button type="button" class="tutorial-btn primary" data-tutorial-choice="yes">是</button>
+      <button type="button" class="tutorial-btn" data-tutorial-choice="no">否</button>
+    </div>
+  </div>
+</div>
+<div id="tutorial-windows"></div>
+
+<div id="action-tip" class="action-tip"></div>
+<div id="top-tip" class="top-tip"></div>
+<div id="enemy-tip" class="enemy-tip"></div>
+<audio id="bgm-a" preload="auto"></audio>
+<audio id="bgm-b" preload="auto"></audio>
+
+<!-- ============ 战斗预设：技能 / 武器选择窗 ============ -->
+<div class="picker" id="picker-skill">
+  <div class="picker-box">
+    <div class="picker-hd"><span><i class="fas fa-hat-wizard"></i>　选择技能</span><i class="fas fa-times x picker-close"></i></div>
+    <div class="picker-grid" id="picker-skill-grid"></div>
+  </div>
+</div>
+<div class="picker" id="picker-weapon">
+  <div class="picker-box">
+    <div class="picker-hd"><span><i class="fas fa-sword"></i>　选择武器</span><i class="fas fa-times x picker-close"></i></div>
+    <div class="picker-grid" id="picker-weapon-grid"></div>
+  </div>
+</div>
+
+<script src="data/elements.js"></script>
+<script src="data/items.js"></script>
+<script src="data/actions.js"></script>
+<script src="data/skills.js"></script>
+<script src="data/weapons.js"></script>
+<script src="data/enemies.js"></script>
+<script src="data/battle.js"></script>
+<script src="data/save.js"></script>
+<script src="data/help.js"></script>
+<script src="balance.js"></script>
+<script src="storage.js"></script>
+<!-- 引擎：核心 → 设置 → 战斗 → 离线 → 队列 → 进度 → 结算 → 生命周期 → 心跳 → 自动化 → 章节 → 统计 → 技能 → 教程 → 存档迁移 → 对外接口 -->
+<script src="engine/core.js"></script>
+<script src="engine/settings.js"></script>
+<script src="engine/battle.js"></script>
+<script src="engine/offline.js"></script>
+<script src="engine/queue.js"></script>
+<script src="engine/progress.js"></script>
+<script src="engine/effects.js"></script>
+<script src="engine/lifecycle.js"></script>
+<script src="engine/tick.js"></script>
+<script src="engine/automation.js"></script>
+<script src="engine/chapters.js"></script>
+<script src="engine/stats.js"></script>
+<script src="engine/skills.js"></script>
+<script src="engine/tutorial.js"></script>
+<script src="engine/save-migration.js"></script>
+<script src="engine/api.js"></script>
+<!-- 界面：核心 → 格式化 → 背景音乐 → 教程 → 提示 → 悬浮 → 渲染 → 战斗预设 → 死亡/技能页 → 设置 → 设置子页 → 存档 → 事件 → 启动/主循环 -->
+<script src="ui/core.js"></script>
+<script src="ui/format.js"></script>
+<script src="ui/bgm.js"></script>
+<script src="ui/tutorial.js"></script>
+<script src="ui/notices.js"></script>
+<script src="ui/tooltips.js"></script>
+<script src="ui/render.js"></script>
+<script src="ui/combat.js"></script>
+<script src="ui/screens.js"></script>
+<script src="ui/settings.js"></script>
+<script src="ui/panes.js"></script>
+<script src="ui/saves.js"></script>
+<script src="ui/events.js"></script>
+<script src="ui/boot.js"></script>
+</body>
+</html>
