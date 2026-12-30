@@ -42,7 +42,12 @@
       U.$('opt-auto-offline-ff').classList.toggle('on', !!U.settings.autoOfflineAfterFastForward);
     }
     if (U.$('opt-collect')) U.$('opt-collect').value = U.settings.collectStrategy;
-    U.$('opt-zoom').value = U.settings.zoom;
+    var zoomInput = U.$('opt-zoom');
+    if (zoomInput) {
+      zoomInput.value = U.settings.zoom;
+      zoomInput.disabled = !!U.isMobile;
+      zoomInput.title = U.isMobile ? '手机端固定 80%' : '';
+    }
     U.$('zoom-value').textContent = U.settings.zoom + '%';
     if (U.$('opt-volume')) U.$('opt-volume').value = U.settings.volume;
     if (U.$('volume-value')) U.$('volume-value').textContent = U.settings.volume + '%';

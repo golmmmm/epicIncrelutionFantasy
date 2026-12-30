@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>循环幻想</title>
 <style>
   /* 首屏加载层：写在所有外链/脚本之前，先于游戏界面绘制。 */
@@ -135,6 +136,7 @@
       <aside class="el-panel game-block">
         <p class="game-block-title"><i class="fas fa-layer-group"></i> 元素</p>
         <div class="el-list" id="el-list"></div>
+        <button type="button" id="shift-lock-btn" class="shift-lock-btn" aria-pressed="false" title="常态 Shift：开启后所有点击都视为按住 Shift">Shift</button>
       </aside>
 
       <!-- 中：行动 -->

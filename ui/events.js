@@ -9,11 +9,32 @@
   var U = G.UI = G.UI || {};
   var Game = G.Game;
 
+  // 常态 Shift：按了面板按钮后，所有点击 / 右键都视为按住 Shift。
+  function effectiveShift(e) {
+    return !!(U.shiftLocked || (e && e.shiftKey));
+  }
+
+  function syncShiftLockButton() {
+    var btn = U.$('shift-lock-btn');
+    if (!btn) return;
+    btn.classList.toggle('on', !!U.shiftLocked);
+    btn.setAttribute('aria-pressed', U.shiftLocked ? 'true' : 'false');
+  }
+
+  function toggleShiftLock() {
+    U.shiftLocked = !U.shiftLocked;
+    syncShiftLockButton();
+  }
+
   /* ================= 事件 ================= */
 
   document.addEventListener('click', function (e) {
     var t;
 
+    if ((t = e.target.closest('#shift-lock-btn'))) {
+      toggleShiftLock();
+      return;
+    }
     if ((t = e.target.closest('[data-help-page]'))) {
       U.selectHelpPage(parseInt(t.getAttribute('data-help-page'), 10));
       return;
@@ -52,7 +73,7 @@
     }
 
     // 队列项：Shift + 左键 / 右键强制停止并移出队列（保留已完成进度）
-    if (e.shiftKey && (t = e.target.closest('.q-row'))) {
+    if (effectiveShift(e) && (t = e.target.closest('.q-row'))) {
       Game.removeQueued(parseInt(t.getAttribute('data-idx'), 10));
       U.refresh();
       return;
@@ -96,12 +117,14 @@
       if (U.settings.confirmAbort && active && active !== startKey) {
         if (!confirm('当前行动还没结束，确定切换？')) return;
       }
-      Game.startNow(startKey, { bypassProtection: e.shiftKey, singleRun: e.shiftKey });
+      var startShift = effectiveShift(e);
+      Game.startNow(startKey, { bypassProtection: startShift, singleRun: startShift });
       U.refresh();
       return;
     }
     if ((t = e.target.closest('[data-queue]'))) {
-      Game.enqueue(t.getAttribute('data-queue'), { bypassProtection: e.shiftKey, singleRun: e.shiftKey });
+      var queueShift = effectiveShift(e);
+      Game.enqueue(t.getAttribute('data-queue'), { bypassProtection: queueShift, singleRun: queueShift });
       U.refresh();
       return;
     }
@@ -148,19 +171,19 @@
     // 整个网页禁用浏览器右键菜单；右键仍有游戏内操作
     e.preventDefault();
     var t;
-    if (e.shiftKey && (t = e.target.closest('.q-row'))) {
+    if (effectiveShift(e) && (t = e.target.closest('.q-row'))) {
       Game.removeQueued(parseInt(t.getAttribute('data-idx'), 10));
       U.refresh();
       return;
     }
     if ((t = e.target.closest('[data-start]'))) {
       // 右键 ▶：同右键 ＋ 的单次截止规则，但放到队首；Shift 仍可绕过死亡保护
-      Game.startNow(t.getAttribute('data-start'), { once: true, bypassProtection: e.shiftKey });
+      Game.startNow(t.getAttribute('data-start'), { once: true, bypassProtection: effectiveShift(e) });
       U.refresh();
       return;
     }
     if ((t = e.target.closest('[data-queue]'))) {
-      Game.enqueueOnce(t.getAttribute('data-queue'), e.shiftKey);
+      Game.enqueueOnce(t.getAttribute('data-queue'), effectiveShift(e));
       U.refresh();
       return;
     }
@@ -253,6 +276,13 @@
   });
 
   U.$('opt-zoom').addEventListener('input', function () {
+    if (U.isMobile) {
+      U.settings.zoom = U.MOBILE_ZOOM;
+      this.value = U.MOBILE_ZOOM;
+      U.$('zoom-value').textContent = U.settings.zoom + '%';
+      U.applyUiZoom();
+      return;
+    }
     U.settings.zoom = parseInt(this.value, 10) || 100;
     U.$('zoom-value').textContent = U.settings.zoom + '%';
     U.applyUiZoom();
@@ -315,5 +345,6 @@
   U.$('ending-die-btn').addEventListener('click', function () {
     U.confirmEnding();
   });
+  syncShiftLockButton();
 
 })(typeof window !== 'undefined' ? window : globalThis);
