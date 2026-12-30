@@ -174,7 +174,6 @@
   U.syncAutoUnlockState(true);
   U.syncDiscoveryNotices(true);
   U.applySettings();
-  U.initMobileLandscape();
   U.syncEndingScreen();
   U.showDeathScreen();
   U.syncTutorialUi();
